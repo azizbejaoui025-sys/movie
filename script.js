@@ -1,7 +1,9 @@
 // Movie API - Using OMDB API
-// Get a free API key from http://www.omdbapi.com/apikey.aspx
-// For now using demo key - replace with your own key for better results
-const API_KEY = 'demo'; 
+// IMPORTANT: The 'demo' key has limitations. For best results, get a FREE API key:
+// 1. Go to http://www.omdbapi.com/apikey.aspx
+// 2. Request a free API key (takes 1-2 minutes)
+// 3. Replace 'demo' below with your API key
+const API_KEY = 'demo'; // ⚠️ Replace with your API key for unlimited searches!
 const API_URL = `https://www.omdbapi.com/?apikey=${API_KEY}&`;
 
 // Extended example movies for fallback search
@@ -119,18 +121,20 @@ const allExampleMovies = [
 // Example movies to display immediately (first 6)
 const exampleMovies = allExampleMovies.slice(0, 6);
 
-// Popular movies to fetch from API
+// Popular search terms to get diverse movies from around the world
+const popularSearchTerms = [
+    'action', 'comedy', 'drama', 'horror', 'sci-fi', 'thriller',
+    'romance', 'adventure', 'fantasy', 'crime', 'mystery', 'animation',
+    'superhero', 'war', 'western', 'documentary', 'musical', 'family'
+];
+
+// Popular movie titles to fetch from API
 const popularMovies = [
-    'The Matrix',
-    'Inception',
-    'The Dark Knight',
-    'Pulp Fiction',
-    'Fight Club',
-    'Interstellar',
-    'The Godfather',
-    'Forrest Gump',
-    'The Shawshank Redemption',
-    'Titanic'
+    'The Matrix', 'Inception', 'The Dark Knight', 'Pulp Fiction', 'Fight Club',
+    'Interstellar', 'The Godfather', 'Forrest Gump', 'The Shawshank Redemption', 'Titanic',
+    'Avatar', 'Avengers', 'Spider-Man', 'Batman', 'Iron Man', 'Jurassic Park',
+    'Star Wars', 'Harry Potter', 'Lord of the Rings', 'The Lion King', 'Frozen',
+    'Toy Story', 'Finding Nemo', 'Shrek', 'The Incredibles', 'Up', 'Wall-E'
 ];
 
 // DOM elements
@@ -139,6 +143,8 @@ const searchInput = document.getElementById('searchInput');
 const searchBtn = document.getElementById('searchBtn');
 const loading = document.getElementById('loading');
 const noResults = document.getElementById('noResults');
+const resultsInfo = document.getElementById('resultsInfo');
+const resultsCount = document.getElementById('resultsCount');
 const trailerModal = document.getElementById('trailerModal');
 const trailerContainer = document.getElementById('trailerContainer');
 const modalMovieInfo = document.getElementById('modalMovieInfo');
@@ -150,8 +156,8 @@ document.addEventListener('DOMContentLoaded', () => {
     displayMovies(exampleMovies);
     loading.style.display = 'none';
     
-    // Then try to load from API
-    loadPopularMovies();
+    // Load movies from around the world
+    loadMoviesFromWorld();
     
     // Search functionality
     searchBtn.addEventListener('click', handleSearch);
@@ -183,29 +189,148 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 
-// Load popular movies on page load
-async function loadPopularMovies() {
-    // Don't show loading if we already have example movies
-    if (moviesContainer.children.length === 0) {
-        loading.style.display = 'block';
-    }
+// Load movies from around the world - searches multiple categories
+async function loadMoviesFromWorld() {
+    loading.style.display = 'block';
+    loading.textContent = 'Loading movies from around the world...';
     noResults.style.display = 'none';
     
+    let allLoadedMovies = [...exampleMovies]; // Start with example movies
+    const maxMoviesToLoad = 50; // Load up to 50 movies
+    
     try {
-        const moviePromises = popularMovies.map(movie => fetchMovie(movie));
-        const movies = await Promise.all(moviePromises);
-        const validMovies = movies.filter(movie => movie && movie.Response !== 'False');
+        // Strategy 1: Search by popular genres/categories
+        console.log('Loading movies by categories...');
+        const categorySearches = popularSearchTerms.slice(0, 5); // Search first 5 categories
         
-        if (validMovies.length > 0) {
-            // Combine with example movies or replace
-            displayMovies(validMovies);
+        for (const category of categorySearches) {
+            if (allLoadedMovies.length >= maxMoviesToLoad) break;
+            
+            try {
+                const searchUrl = `${API_URL}s=${encodeURIComponent(category)}&page=1`;
+                const response = await fetch(searchUrl);
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.Response === 'True' && data.Search) {
+                        // Take first 3-5 movies from each category
+                        const categoryMovies = data.Search.slice(0, 5).map(movie => ({
+                            Title: movie.Title,
+                            Year: movie.Year,
+                            imdbID: movie.imdbID,
+                            Type: movie.Type,
+                            Poster: movie.Poster,
+                            imdbRating: 'N/A',
+                            Plot: '',
+                            Response: 'True'
+                        }));
+                        
+                        // Add unique movies only
+                        const existingTitles = new Set(allLoadedMovies.map(m => m.Title));
+                        const newMovies = categoryMovies.filter(m => !existingTitles.has(m.Title));
+                        allLoadedMovies = allLoadedMovies.concat(newMovies);
+                        
+                        if (allLoadedMovies.length >= maxMoviesToLoad) break;
+                    }
+                }
+            } catch (err) {
+                console.error(`Error loading category ${category}:`, err);
+            }
         }
-        // If API fails, keep example movies visible
+        
+        // Strategy 2: Search by popular movie titles
+        console.log('Loading popular movies...');
+        const titleSearches = popularMovies.slice(0, 20);
+        
+        for (const title of titleSearches) {
+            if (allLoadedMovies.length >= maxMoviesToLoad) break;
+            
+            try {
+                const movieData = await fetchMovie(title);
+                if (movieData && movieData.Response === 'True') {
+                    const existingTitles = new Set(allLoadedMovies.map(m => m.Title));
+                    if (!existingTitles.has(movieData.Title)) {
+                        allLoadedMovies.push(movieData);
+                    }
+                }
+            } catch (err) {
+                console.error(`Error loading movie ${title}:`, err);
+            }
+        }
+        
+        // Strategy 3: Search for popular movie franchises/series
+        console.log('Loading movie franchises...');
+        const franchises = ['Marvel', 'DC', 'Star Wars', 'Harry Potter', 'Fast and Furious', 'Mission Impossible'];
+        
+        for (const franchise of franchises) {
+            if (allLoadedMovies.length >= maxMoviesToLoad) break;
+            
+            try {
+                const searchUrl = `${API_URL}s=${encodeURIComponent(franchise)}&page=1`;
+                const response = await fetch(searchUrl);
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.Response === 'True' && data.Search) {
+                        const franchiseMovies = data.Search.slice(0, 3).map(movie => ({
+                            Title: movie.Title,
+                            Year: movie.Year,
+                            imdbID: movie.imdbID,
+                            Type: movie.Type,
+                            Poster: movie.Poster,
+                            imdbRating: 'N/A',
+                            Plot: '',
+                            Response: 'True'
+                        }));
+                        
+                        const existingTitles = new Set(allLoadedMovies.map(m => m.Title));
+                        const newMovies = franchiseMovies.filter(m => !existingTitles.has(m.Title));
+                        allLoadedMovies = allLoadedMovies.concat(newMovies);
+                        
+                        if (allLoadedMovies.length >= maxMoviesToLoad) break;
+                    }
+                }
+            } catch (err) {
+                console.error(`Error loading franchise ${franchise}:`, err);
+            }
+        }
+        
+        // Limit to maxMoviesToLoad
+        allLoadedMovies = allLoadedMovies.slice(0, maxMoviesToLoad);
+        
+        // Fetch details for first 20 movies for better info
+        console.log(`Fetching details for ${Math.min(20, allLoadedMovies.length)} movies...`);
+        const moviesToDetail = allLoadedMovies.slice(0, 20);
+        const detailPromises = moviesToDetail.map((movie, index) => {
+            if (movie.imdbID && movie.imdbID.startsWith('tt')) {
+                return fetchMovie(movie.imdbID).then(details => {
+                    if (details && details.Response === 'True') {
+                        return { ...movie, ...details };
+                    }
+                    return movie;
+                }).catch(() => movie);
+            }
+            return movie;
+        });
+        
+        const detailedMovies = await Promise.all(detailPromises);
+        const remainingMovies = allLoadedMovies.slice(20);
+        allLoadedMovies = [...detailedMovies, ...remainingMovies];
+        
+        // Display all loaded movies
+        if (allLoadedMovies.length > 0) {
+            displayMovies(allLoadedMovies);
+            resultsInfo.style.display = 'block';
+            resultsCount.textContent = `Showing ${allLoadedMovies.length} movies from around the world`;
+            console.log(`Loaded ${allLoadedMovies.length} movies successfully!`);
+        }
+        
     } catch (error) {
-        console.error('Error loading movies:', error);
-        // Keep example movies if API fails
+        console.error('Error loading movies from world:', error);
+        // Keep example movies visible
     } finally {
         loading.style.display = 'none';
+        loading.textContent = 'Loading movies...';
     }
 }
 
@@ -215,30 +340,41 @@ async function handleSearch() {
     
     if (!searchTerm) {
         displayMovies(exampleMovies);
+        resultsInfo.style.display = 'none';
         return;
     }
     
     loading.style.display = 'block';
+    loading.textContent = 'Searching movies...';
     moviesContainer.innerHTML = '';
     noResults.style.display = 'none';
+    resultsInfo.style.display = 'none';
     
     try {
+        console.log('Starting search for:', searchTerm);
         const movies = await searchMovies(searchTerm);
         loading.style.display = 'none';
         
+        console.log('Search completed, found:', movies ? movies.length : 0, 'movies');
+        
         if (movies && movies.length > 0) {
             displayMovies(movies);
+            // Show results count
+            resultsInfo.style.display = 'block';
+            resultsCount.textContent = `Found ${movies.length} movie${movies.length !== 1 ? 's' : ''}`;
         } else {
+            console.log('No movies found, showing no results message');
             showNoResults();
         }
     } catch (error) {
         console.error('Error searching movies:', error);
         loading.style.display = 'none';
+        loading.textContent = 'Loading movies...';
         showNoResults();
     }
 }
 
-// Search movies
+// Search movies - fetches all available results from multiple pages
 async function searchMovies(searchTerm) {
     const searchLower = searchTerm.toLowerCase();
     
@@ -247,39 +383,117 @@ async function searchMovies(searchTerm) {
         movie.Title.toLowerCase().includes(searchLower)
     );
     
-    if (localResults.length > 0) {
-        console.log('Found movies locally:', localResults.length);
-    }
-    
-    // Try API search
+    // Try API search - fetch multiple pages for comprehensive results
     try {
-        // First try search endpoint
-        const searchResponse = await fetch(`${API_URL}s=${encodeURIComponent(searchTerm)}`);
+        let allMovies = [];
+        let totalResults = 0;
+        const maxPages = 10; // Fetch up to 10 pages (100 movies)
         
-        if (!searchResponse.ok) {
-            throw new Error(`HTTP error! status: ${searchResponse.status}`);
+        // Fetch first page to get total results
+        const searchUrl = `${API_URL}s=${encodeURIComponent(searchTerm)}&page=1`;
+        console.log('Searching:', searchUrl);
+        
+        const firstPageResponse = await fetch(searchUrl);
+        
+        if (!firstPageResponse.ok) {
+            console.error('API response not OK:', firstPageResponse.status);
+            throw new Error(`HTTP error! status: ${firstPageResponse.status}`);
         }
         
-        const searchData = await searchResponse.json();
+        const firstPageData = await firstPageResponse.json();
+        console.log('First page response:', firstPageData);
         
-        if (searchData.Response === 'True' && searchData.Search && searchData.Search.length > 0) {
-            // Fetch detailed info for each movie (limit to 12 for better performance)
-            const moviePromises = searchData.Search.slice(0, 12).map(movie => 
-                fetchMovie(movie.imdbID)
-            );
-            const movies = await Promise.all(moviePromises);
-            const validMovies = movies.filter(movie => movie && movie.Response !== 'False');
-            
-            if (validMovies.length > 0) {
-                return validMovies;
+        // Check for API errors
+        if (firstPageData.Error) {
+            console.error('API Error:', firstPageData.Error);
+            // If it's just "Movie not found", try direct search
+            if (firstPageData.Error.includes('not found') || firstPageData.Error.includes('Too many results')) {
+                // Continue to try direct search
+            } else {
+                throw new Error(firstPageData.Error);
             }
         }
         
+        if (firstPageData.Response === 'True' && firstPageData.Search && firstPageData.Search.length > 0) {
+            totalResults = parseInt(firstPageData.totalResults) || firstPageData.Search.length;
+            allMovies = [...firstPageData.Search];
+            
+            console.log(`Found ${totalResults} total results, showing first ${allMovies.length}`);
+            
+            // Calculate how many pages to fetch (max 10 pages = 100 movies)
+            const pagesToFetch = Math.min(maxPages, Math.ceil(totalResults / 10));
+            
+            // Fetch additional pages in parallel (but limit to avoid overwhelming)
+            if (pagesToFetch > 1 && pagesToFetch <= 10) {
+                const pagePromises = [];
+                for (let page = 2; page <= pagesToFetch; page++) {
+                    pagePromises.push(
+                        fetch(`${API_URL}s=${encodeURIComponent(searchTerm)}&page=${page}`)
+                            .then(res => {
+                                if (!res.ok) return { Response: 'False' };
+                                return res.json();
+                            })
+                            .then(data => {
+                                if (data.Response === 'True' && data.Search) {
+                                    return data.Search;
+                                }
+                                return [];
+                            })
+                            .catch(err => {
+                                console.error(`Error fetching page ${page}:`, err);
+                                return [];
+                            })
+                    );
+                }
+                
+                const additionalPages = await Promise.all(pagePromises);
+                additionalPages.forEach(pageResults => {
+                    if (pageResults && pageResults.length > 0) {
+                        allMovies = allMovies.concat(pageResults);
+                    }
+                });
+            }
+            
+            // Limit to 100 movies for comprehensive results
+            allMovies = allMovies.slice(0, 100);
+            
+            // Convert search results to full movie format (use search results directly for speed)
+            const formattedMovies = allMovies.map(movie => ({
+                Title: movie.Title,
+                Year: movie.Year,
+                imdbID: movie.imdbID,
+                Type: movie.Type,
+                Poster: movie.Poster,
+                imdbRating: 'N/A', // Will be fetched if needed
+                Plot: '', // Will be fetched if needed
+                Response: 'True'
+            }));
+            
+            // Fetch details for first 20 movies only (for performance)
+            // Rest will show with basic info
+            const moviesToFetchDetails = formattedMovies.slice(0, 20);
+            const detailPromises = moviesToFetchDetails.map(movie => 
+                fetchMovie(movie.imdbID).then(details => {
+                    if (details && details.Response === 'True') {
+                        return { ...movie, ...details };
+                    }
+                    return movie;
+                }).catch(() => movie)
+            );
+            
+            const detailedMovies = await Promise.all(detailPromises);
+            const remainingMovies = formattedMovies.slice(20);
+            
+            return [...detailedMovies, ...remainingMovies];
+        }
+        
         // If search fails, try direct title search
+        console.log('Trying direct title search...');
         const directResponse = await fetch(`${API_URL}t=${encodeURIComponent(searchTerm)}&plot=short`);
         
         if (directResponse.ok) {
             const directData = await directResponse.json();
+            console.log('Direct search response:', directData);
             
             if (directData.Response === 'True') {
                 return [directData];
@@ -287,14 +501,17 @@ async function searchMovies(searchTerm) {
         }
     } catch (error) {
         console.error('API search error:', error);
+        console.error('Error details:', error.message);
         // Continue to fallback
     }
     
     // Fallback to local search if API fails
     if (localResults.length > 0) {
+        console.log('Using local results:', localResults.length);
         return localResults;
     }
     
+    console.log('No results found');
     return [];
 }
 
@@ -302,8 +519,11 @@ async function searchMovies(searchTerm) {
 async function fetchMovie(identifier) {
     try {
         // If it looks like an IMDB ID (starts with 'tt'), use ID endpoint
-        if (identifier.startsWith('tt')) {
+        if (identifier && identifier.startsWith('tt')) {
             const response = await fetch(`${API_URL}i=${identifier}&plot=short`);
+            if (!response.ok) {
+                return null;
+            }
             const data = await response.json();
             if (data.Response === 'True') {
                 return data;
@@ -311,10 +531,15 @@ async function fetchMovie(identifier) {
         }
         
         // Otherwise, try searching by title
-        const response = await fetch(`${API_URL}t=${encodeURIComponent(identifier)}&plot=short`);
-        const data = await response.json();
-        if (data.Response === 'True') {
-            return data;
+        if (identifier && typeof identifier === 'string') {
+            const response = await fetch(`${API_URL}t=${encodeURIComponent(identifier)}&plot=short`);
+            if (!response.ok) {
+                return null;
+            }
+            const data = await response.json();
+            if (data.Response === 'True') {
+                return data;
+            }
         }
         
         return null;
@@ -328,12 +553,19 @@ async function fetchMovie(identifier) {
 function displayMovies(movies) {
     moviesContainer.innerHTML = '';
     
+    if (!movies || movies.length === 0) {
+        showNoResults();
+        return;
+    }
+    
     movies.forEach(movie => {
         if (movie && movie.Response !== 'False') {
             const movieCard = createMovieCard(movie);
             moviesContainer.appendChild(movieCard);
         }
     });
+    
+    console.log(`Displayed ${movies.length} movies`);
 }
 
 // Create movie card element
